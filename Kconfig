@@ -21,6 +21,34 @@ config NAGINATA_DEFAULT_OS_LINUX
 
 endchoice
 
+config NAGINATA_JIS_SYMBOLS
+    bool "JISキーコードによる記号出力を有効にする"
+    default y
+    help
+      JIS配列に物理的に存在する記号(「」（）｜)を素のキーコードで出力します。
+      WinCompose / Karabiner-Elements なしで動作しますが、ホストのキーボード
+      レイアウトがJISであり、IMEがローマ字入力モードであることが前提です。
+      無効にすると従来どおりUnicode送出になります。
+
+config NAGINATA_MOZC_SYMBOLS
+    bool "mozc既定のz系シーケンスによる記号出力を有効にする"
+    depends on NAGINATA_JIS_SYMBOLS
+    default n
+    help
+      『』… を mozc(Google日本語入力) 既定のローマ字テーブルにある
+      z始まりのシーケンスで出力します。
+      MS-IME はこのシーケンスを解釈しません。
+      共用PCで使う場合は無効のままにしてください。
+
+config NAGINATA_JIS_BRACKET_ALT
+    bool "JISの ] に NUHS ではなく BSLH を使う"
+    depends on NAGINATA_JIS_SYMBOLS
+    default n
+    help
+      JISの ] は HID 0x32(NUHS) を送るのが標準ですが、キーボードとOSの
+      組み合わせによっては 0x31(BSLH) が期待される場合があります。
+      」『』が正しく出力されないときに有効にしてください。
+
 config NAGINATA_PERSISTENT_STATE
     bool "Naginata Persistent State"
     default y

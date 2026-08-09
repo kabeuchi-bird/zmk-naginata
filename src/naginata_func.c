@@ -156,6 +156,135 @@ void input_unicode_hex(int n1, int n2, int n3, int n4) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// 記号出力
+//
+// 記号を3層に分類し、環境依存度の低い順に出力手段を切り替える。
+//   Tier 1 (CONFIG_NAGINATA_JIS_SYMBOLS)  JIS配列に物理的に存在する記号。素のキーコード
+//                                         を送る。MS-IME / mozc / ことえり すべてで動作。
+//   Tier 2 (CONFIG_NAGINATA_MOZC_SYMBOLS) mozc既定のローマ字テーブルにあるz始まりの
+//                                         シーケンス。MS-IMEは解釈しないため既定で無効。
+//   Tier 3                                上記いずれでも到達できない記号。Unicode送出の
+//                                         まま(WinCompose / Karabiner が必要)。
+//
+// どのTierを使うかは#ifでビルド時に確定させる。実行時分岐はしない。
+// Tier 1 / Tier 2 はIMEにローマ字を送るため、IMEがローマ字入力モードであることが前提。
+//
+// 引数nlは薙刀式の定義にある{改行}(= IME確定)の個数。
+// Tier 3 に落ちたときは input_unicode_hex() がWindowsで内部的にENTERを1回送るので、
+// その1回分を差し引いて upstream と同じキー列を保つ。
+// ---------------------------------------------------------------------------
+
+// JISの ] はHID 0x32(NUHS)を送るのが標準だが、キーボードとOSの組み合わせによっては
+// 0x31(BSLH)が期待される場合がある。
+#if IS_ENABLED(CONFIG_NAGINATA_JIS_BRACKET_ALT)
+#define NG_KC_BRACKET_CLOSE BSLH
+#else
+#define NG_KC_BRACKET_CLOSE NUHS
+#endif
+
+static void ng_tap(uint32_t keycode) {
+    raise_zmk_keycode_state_changed_from_encoded(keycode, true, timestamp);
+    raise_zmk_keycode_state_changed_from_encoded(keycode, false, timestamp);
+}
+
+static void ng_tap_n(uint32_t keycode, int8_t n) {
+    for (int8_t i = 0; i < n; i++) {
+        ng_tap(keycode);
+    }
+}
+
+// 「 Tier 1: JIS [
+static void ng_sym_kagi_open(int8_t nl) {
+#if IS_ENABLED(CONFIG_NAGINATA_JIS_SYMBOLS)
+    ng_tap(RBKT);
+    ng_tap_n(ENTER, nl);
+#else
+    input_unicode_hex(N3, N0, N0, C);
+    ng_tap_n(ENTER, nl - 1);
+#endif
+}
+
+// 」 Tier 1: JIS ]
+static void ng_sym_kagi_close(int8_t nl) {
+#if IS_ENABLED(CONFIG_NAGINATA_JIS_SYMBOLS)
+    ng_tap(NG_KC_BRACKET_CLOSE);
+    ng_tap_n(ENTER, nl);
+#else
+    input_unicode_hex(N3, N0, N0, D);
+    ng_tap_n(ENTER, nl - 1);
+#endif
+}
+
+// （ Tier 1: JIS Shift+8
+static void ng_sym_paren_open(int8_t nl) {
+#if IS_ENABLED(CONFIG_NAGINATA_JIS_SYMBOLS)
+    ng_tap(LS(N8));
+    ng_tap_n(ENTER, nl);
+#else
+    input_unicode_hex(F, F, N0, N8);
+    ng_tap_n(ENTER, nl - 1);
+#endif
+}
+
+// ） Tier 1: JIS Shift+9 (USのShift+0ではない)
+static void ng_sym_paren_close(int8_t nl) {
+#if IS_ENABLED(CONFIG_NAGINATA_JIS_SYMBOLS)
+    ng_tap(LS(N9));
+    ng_tap_n(ENTER, nl);
+#else
+    input_unicode_hex(F, F, N0, N9);
+    ng_tap_n(ENTER, nl - 1);
+#endif
+}
+
+// ｜ Tier 1: JIS Shift+¥
+static void ng_sym_vline(int8_t nl) {
+#if IS_ENABLED(CONFIG_NAGINATA_JIS_SYMBOLS)
+    ng_tap(LS(INT3));
+    ng_tap_n(ENTER, nl);
+#else
+    input_unicode_hex(F, F, N5, C);
+    ng_tap_n(ENTER, nl - 1);
+#endif
+}
+
+// 『 Tier 2: mozc z[
+static void ng_sym_wkagi_open(int8_t nl) {
+#if IS_ENABLED(CONFIG_NAGINATA_MOZC_SYMBOLS)
+    ng_tap(Z);
+    ng_tap(RBKT);
+    ng_tap_n(ENTER, nl);
+#else
+    input_unicode_hex(N3, N0, N0, E);
+    ng_tap_n(ENTER, nl - 1);
+#endif
+}
+
+// 』 Tier 2: mozc z]
+static void ng_sym_wkagi_close(int8_t nl) {
+#if IS_ENABLED(CONFIG_NAGINATA_MOZC_SYMBOLS)
+    ng_tap(Z);
+    ng_tap(NG_KC_BRACKET_CLOSE);
+    ng_tap_n(ENTER, nl);
+#else
+    input_unicode_hex(N3, N0, N0, F);
+    ng_tap_n(ENTER, nl - 1);
+#endif
+}
+
+// … Tier 2: mozc z.
+static void ng_sym_ellipsis(int8_t nl) {
+#if IS_ENABLED(CONFIG_NAGINATA_MOZC_SYMBOLS)
+    ng_tap(Z);
+    ng_tap(DOT);
+    ng_tap_n(ENTER, nl);
+#else
+    input_unicode_hex(N2, N0, N2, N6);
+    ng_tap_n(ENTER, nl - 1);
+#endif
+}
+
 void ng_T() { ng_left(1); }
 
 void ng_Y() { ng_right(1); }
@@ -198,12 +327,12 @@ void ngh_JKT() { // ・
 }
 
 void ngh_JKA() { // ……{改行}
-    input_unicode_hex(N2, N0, N2, N6);
-    input_unicode_hex(N2, N0, N2, N6);
+    ng_sym_ellipsis(0);
+    ng_sym_ellipsis(1);
 }
 
 void ngh_JKS() { // 『{改行}
-    input_unicode_hex(N3, N0, N0, E);
+    ng_sym_wkagi_open(1);
 }
 
 void ngh_JKD() { // ？{改行}
@@ -214,11 +343,11 @@ void ngh_JKD() { // ？{改行}
 }
 
 void ngh_JKF() { // 「{改行}
-    input_unicode_hex(N3, N0, N0, C);
+    ng_sym_kagi_open(1);
 }
 
 void ngh_JKG() { // ({改行}
-    input_unicode_hex(F, F, N0, N8);
+    ng_sym_paren_open(1);
 }
 
 void ngh_JKZ() { // ――{改行}
@@ -227,7 +356,7 @@ void ngh_JKZ() { // ――{改行}
 }
 
 void ngh_JKX() { // 』{改行}
-    input_unicode_hex(N3, N0, N0, F);
+    ng_sym_wkagi_close(1);
 }
 
 void ngh_JKC() { // ！{改行}
@@ -238,11 +367,11 @@ void ngh_JKC() { // ！{改行}
 }
 
 void ngh_JKV() { // 」{改行}
-    input_unicode_hex(N3, N0, N0, D);
+    ng_sym_kagi_close(1);
 }
 
 void ngh_JKB() { // ){改行}
-    input_unicode_hex(F, F, N0, N9);
+    ng_sym_paren_close(1);
 }
 
 void ngh_DFY() { // {Home}
@@ -328,7 +457,7 @@ void ngh_DFSLSH() { // ^u
 }
 
 void ngh_MCQ() { // ｜{改行}
-    input_unicode_hex(F, F, N5, C);
+    ng_sym_vline(1);
 }
 
 void ngh_MCW() { // 　　　×　　　×　　　×{改行 2}
@@ -435,24 +564,17 @@ void ngh_MCX() { // 】{改行}
 }
 
 void ngh_MCC() { // 」{改行}{改行}
-    input_unicode_hex(N3, N0, N0, D);
-    raise_zmk_keycode_state_changed_from_encoded(ENTER, true, timestamp);
-    raise_zmk_keycode_state_changed_from_encoded(ENTER, false, timestamp);
+    ng_sym_kagi_close(2);
 }
 
 void ngh_MCV() { // 」{改行}{改行}「{改行}
-    input_unicode_hex(N3, N0, N0, D);
-    raise_zmk_keycode_state_changed_from_encoded(ENTER, true, timestamp);
-    raise_zmk_keycode_state_changed_from_encoded(ENTER, false, timestamp);
-    input_unicode_hex(N3, N0, N0, C);
+    ng_sym_kagi_close(2);
+    ng_sym_kagi_open(1);
 }
 
 void ngh_MCB() { // 」{改行}{改行}{Space}
-    input_unicode_hex(N3, N0, N0, D);
-    raise_zmk_keycode_state_changed_from_encoded(ENTER, true, timestamp);
-    raise_zmk_keycode_state_changed_from_encoded(ENTER, false, timestamp);
-    raise_zmk_keycode_state_changed_from_encoded(SPACE, true, timestamp);
-    raise_zmk_keycode_state_changed_from_encoded(SPACE, false, timestamp);
+    ng_sym_kagi_close(2);
+    ng_tap(SPACE);
 }
 
 void ngh_CVY() { // +{Home}
