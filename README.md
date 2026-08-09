@@ -111,6 +111,10 @@ west build -b seeeduino_xiao_ble -- -DSHIELD=your_keyboard_right -DZMK_CONFIG="/
 cp build/zephyr/zmk.uf2 ~/zmk_right.uf2
 ```
 
+## ビルド確認
+
+このリポジトリ単体でビルドが通るかを GitHub Actions で確認できます（`.github/workflows/build.yml`）。検証専用のキーマップとシールドが `tests/config/` にあり、Kconfig の組み合わせごとにビルドします。詳細と手元での再現方法は [tests/README.md](tests/README.md) を参照してください。
+
 ## 記号出力の3層構成
 
 編集モードの記号出力は、環境依存度の低い順に3層へ分類されています。

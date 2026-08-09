@@ -1,0 +1,35 @@
+/*
+ * ビルド検証専用のキーマップ。
+ * naginata.dtsi の &ng は /omit-if-no-ref/ で定義されているため、
+ * ここで参照しないと behavior_naginata.c のインスタンスが生成されない。
+ */
+
+#include <behaviors.dtsi>
+#include <dt-bindings/zmk/keys.h>
+#include <behaviors/naginata.dtsi>
+
+/ {
+	keymap {
+		compatible = "zmk,keymap";
+
+		// 薙刀式の31キー + ENTER
+		naginata_layer {
+			bindings = <
+				&ng Q     &ng W     &ng E     &ng R     &ng T     &ng Y     &ng U  &ng I
+				&ng O     &ng P     &ng A     &ng S     &ng D     &ng F     &ng G  &ng H
+				&ng J     &ng K     &ng L     &ng SEMI  &ng Z     &ng X     &ng C  &ng V
+				&ng B     &ng N     &ng M     &ng COMMA &ng DOT   &ng SLASH &ng SPACE &ng ENTER
+			>;
+		};
+
+		// OS切り替え(F15/F16/F17)と縦書き横書き切り替え(F18/F19)も参照する
+		config_layer {
+			bindings = <
+				&ng F15   &ng F16   &ng F17   &ng F18   &ng F19   &trans    &trans &trans
+				&trans    &trans    &trans    &trans    &trans    &trans    &trans &trans
+				&trans    &trans    &trans    &trans    &trans    &trans    &trans &trans
+				&trans    &trans    &trans    &trans    &trans    &trans    &trans &trans
+			>;
+		};
+	};
+};

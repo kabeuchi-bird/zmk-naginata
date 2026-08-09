@@ -1,5 +1,118 @@
-on: [push, pull_request, workflow_dispatch]
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      zmk_ref:
+        description: "ビルドに使う zmkfirmware/zmk の ref"
+        required: false
+        default: main
+
+# このリポジトリは zmk-config ではなく ZMK モジュールなので、
+# zmkfirmware/zmk の build-user-config.yml では検証できない。
+# README のローカルビルド手順(west build ... -DZMK_EXTRA_MODULES=...)を
+# そのまま CI 化し、tests/config の検証専用シールドに対してビルドする。
 
 jobs:
   build:
-    uses: zmkfirmware/zmk/.github/workflows/build-user-config.yml@main
+    name: ${{ matrix.tier }}
+    runs-on: ubuntu-latest
+    container:
+      image: zmkfirmware/zmk-build-arm:stable
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # tests/config/tier/<tier>.conf に対応する
+        tier:
+          - default      # 既定 (Tier 1 有効 / Tier 2 無効) = 共用PC推奨設定
+          - unicode      # Tier 1 無効 = 全記号 Unicode 送出 (upstream 互換)
+          - mozc         # Tier 1 + Tier 2
+          - bracket_alt  # Tier 1 + Tier 2 + ] に BSLH
+          - no_persist   # 状態の永続化を無効化
+
+    steps:
+      - name: Allow git to work on the checkout
+        run: git config --global --add safe.directory '*'
+
+      - name: Checkout zmk-naginata
+        uses: actions/checkout@v4
+        with:
+          path: zmk-naginata
+
+      - name: Checkout ZMK
+        uses: actions/checkout@v4
+        with:
+          repository: zmkfirmware/zmk
+          ref: ${{ github.event.inputs.zmk_ref || 'main' }}
+          path: zmk
+
+      - name: Cache west workspace
+        uses: actions/cache@v4
+        with:
+          path: |
+            zmk/zephyr
+            zmk/modules
+            zmk/tools
+            zmk/bootloader
+          key: west-${{ hashFiles('zmk/app/west.yml') }}
+          restore-keys: west-
+
+      - name: Initialize west workspace
+        working-directory: zmk
+        run: |
+          west init -l app
+          west update --narrow -o=--depth=1
+          west zephyr-export
+
+      - name: Build
+        working-directory: zmk/app
+        run: |
+          west build -p -b nice_nano/nrf52840/zmk -- \
+            -DSHIELD=naginata_test \
+            -DZMK_CONFIG="$GITHUB_WORKSPACE/zmk-naginata/tests/config" \
+            -DZMK_EXTRA_MODULES="$GITHUB_WORKSPACE/zmk-naginata" \
+            -DEXTRA_CONF_FILE="$GITHUB_WORKSPACE/zmk-naginata/tests/config/tier/${{ matrix.tier }}.conf"
+
+      - name: Verify the module was actually built in
+        working-directory: zmk/app
+        run: |
+          # モジュールがビルドから外れても west build 自体は成功してしまうため、
+          # ソースが実際にコンパイルされたことを確認する。
+          for src in naginata_func.c behavior_naginata.c nglist.c nglistarray.c; do
+            find build -name "$src.obj" | grep -q . \
+              || { echo "::error::$src がビルドに含まれていません"; exit 1; }
+          done
+          # &ng が devicetree に展開され、振る舞いが実体化したことを確認する。
+          grep -q "^CONFIG_NAGINATA=y" build/zephyr/.config \
+            || { echo "::error::CONFIG_NAGINATA が有効になっていません"; exit 1; }
+          # nm はホスト binutils が ARM ELF を読めるとは限らないのでリンカマップを見る
+          grep -q "naginata_press" build/zephyr/zmk.map \
+            || { echo "::error::naginata_press が最終ファームウェアにリンクされていません"; exit 1; }
+
+      - name: Verify the requested Kconfig options took effect
+        working-directory: zmk/app
+        run: |
+          conf="$GITHUB_WORKSPACE/zmk-naginata/tests/config/tier/${{ matrix.tier }}.conf"
+          rc=0
+          while read -r line; do
+            case "$line" in
+              CONFIG_*=y)
+                grep -qx "$line" build/zephyr/.config \
+                  || { echo "::error::期待した $line が .config にありません"; rc=1; } ;;
+              CONFIG_*=n)
+                sym="${line%=n}"
+                grep -qx "$sym=y" build/zephyr/.config \
+                  && { echo "::error::$sym が無効化されていません"; rc=1; } ;;
+            esac
+          done < "$conf"
+          exit $rc
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: zmk-${{ matrix.tier }}
+          path: zmk/app/build/zephyr/zmk.uf2
+          if-no-files-found: error
