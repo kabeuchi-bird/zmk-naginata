@@ -20,6 +20,8 @@ jobs:
     name: ${{ matrix.tier }}
     runs-on: ubuntu-latest
     container:
+      # zmkfirmware/zmk が下流のconfigリポジトリ向けに維持しているイメージ。
+      # zmk main が要求する Zephyr / SDK に追従する。
       image: zmkfirmware/zmk-build-arm:stable
 
     strategy:
@@ -57,8 +59,8 @@ jobs:
             zmk/modules
             zmk/tools
             zmk/bootloader
+          # 部分一致は使わない。west.yml が変わったら shallow clone を作り直す。
           key: west-${{ hashFiles('zmk/app/west.yml') }}
-          restore-keys: west-
 
       - name: Initialize west workspace
         working-directory: zmk
